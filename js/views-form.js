@@ -759,16 +759,81 @@ function renderDossierForm(params) {
       Settings.set({ kosten_overrides: cur });
     }
     mount.querySelectorAll('[data-wk-edit]').forEach(b => {
-      b.addEventListener('click', (e) => {
+      b.addEventListener('click', async (e) => {
         e.preventDefault(); e.stopPropagation();
         const p = presetList[parseInt(b.dataset.wkEdit, 10)];
         if (!p) return;
+
+        // Keuze: alleen dit dossier of globaal?
+        const kies = await Modal.choice({
+          type: 'info',
+          title: `Prijs aanpassen van "${p.omschrijving}"`,
+          message: 'Waarvoor wil je de prijs aanpassen?',
+          choices: [
+            { label: 'Alleen dit dossier', value: 'dossier', type: 'primary' },
+            { label: 'Globaal (alle dossiers)', value: 'globaal' },
+            { label: 'Annuleren', value: null },
+          ],
+        });
+        if (!kies) return;
+
+        if (kies === 'dossier') {
+          // Dit dossier: voeg toe aan de kostenbuffer (nieuw dossier) of
+          // upsert in de kosten-tabel (bestaand). Bestaat de rij al, dan
+          // werken we het bedrag bij; anders maken we 'm aan.
+          const startWaarde = p.bedrag != null ? Number(p.bedrag) : 0;
+          const input = window.prompt(
+            `Nieuwe prijs voor "${p.omschrijving}" in dit dossier (€).`,
+            startWaarde ? startWaarde.toFixed(2).replace('.', ',') : ''
+          );
+          if (input == null || input.trim() === '') return;
+          const bedrag = parseEUR(input);
+          if (!isFinite(bedrag) || bedrag < 0) {
+            Modal.show({ type: 'warning', title: 'Ongeldige prijs', message: 'Vul een geldig bedrag in (bv. 1234,56).' });
+            return;
+          }
+          if (isNew) {
+            const i = kostenBuffer.findIndex(k =>
+              (k.omschrijving || '') === p.omschrijving &&
+              (k.categorie || null) === (p.categorie || null));
+            if (i >= 0) {
+              kostenBuffer[i].bedrag = bedrag;
+            } else {
+              kostenBuffer.push({ omschrijving: p.omschrijving, categorie: p.categorie || null, bedrag, aantal: 1, betaald: false });
+            }
+            saveBuffer(); renderWizardKosten();
+          } else {
+            const rij = DB.where(KEYS.KOSTEN, k =>
+              k.dossier_id === dossier.id &&
+              k.omschrijving === p.omschrijving &&
+              (k.categorie || null) === (p.categorie || null))[0];
+            try {
+              if (rij) {
+                await DB.update(KEYS.KOSTEN, rij.id, { bedrag });
+              } else {
+                await DB.insert(KEYS.KOSTEN, {
+                  dossier_id: dossier.id,
+                  omschrijving: p.omschrijving,
+                  categorie: p.categorie || null,
+                  bedrag,
+                  aantal: 1,
+                  betaald: false,
+                });
+              }
+              await DB.touchDossier(dossier.id);
+              renderWizardKosten();
+            } catch (_) {}
+          }
+          return;
+        }
+
+        // Globaal (preset-override): zoals voorheen.
         const huidig = p.bedrag != null ? (Number(p.bedrag) || 0).toFixed(2).replace('.', ',') : '';
         const input = window.prompt(
-          `Nieuwe prijs voor "${p.omschrijving}" (€).\nLaat leeg en druk OK om de standaardprijs te herstellen.`,
+          `Nieuwe prijs voor "${p.omschrijving}" (€).\nDit geldt voor ALLE (ook toekomstige) dossiers.\nLaat leeg en druk OK om de standaardprijs te herstellen.`,
           huidig
         );
-        if (input == null) return; // Annuleren
+        if (input == null) return;
         if (input.trim() === '') {
           _patchKostOverride(p.omschrijving, { bedrag: null });
         } else {

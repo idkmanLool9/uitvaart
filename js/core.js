@@ -220,6 +220,76 @@ const Modal = {
       cancelText: 'Annuleren',
     }, opts || {}));
   },
+
+  // Keuze-dialoog met 2+ knoppen. choices = [{ label, value, type? }].
+  // Resolved met de geklikte 'value' of null bij Escape/backdrop.
+  // Bouwt de knopjes dynamisch in .modal-buttons; herstelt originele knoppen
+  // ná sluiten zodat andere modals ongemoeid blijven.
+  choice(opts) {
+    const { type = 'info', title = '', message = '', html = null, choices = [] } = opts || {};
+    const m = document.getElementById('modal');
+    if (!m || !choices.length) return Promise.resolve(null);
+    if (Modal._busy) {
+      return new Promise(resolve => {
+        Modal._queue.push({ __choice: true, args: opts, resolve });
+      });
+    }
+    Modal._busy = true;
+    document.getElementById('modal-title').textContent = title;
+    const msgEl = document.getElementById('modal-message');
+    if (html) msgEl.innerHTML = html; else msgEl.textContent = message;
+    document.getElementById('modal-icon').innerHTML = Modal._iconFor(type);
+    m.className = 'modal modal-' + type;
+
+    // Oorspronkelijke twee-knoppen verbergen, eigen knoppen injecteren.
+    const btnsEl = m.querySelector('.modal-buttons');
+    const origInner = btnsEl.innerHTML;
+    btnsEl.innerHTML = choices.map((c, i) =>
+      `<button type="button" class="btn ${c.type === 'primary' ? 'btn-primary' : (c.type === 'danger' ? 'btn-danger' : 'btn-ghost')}" data-choice-i="${i}">${esc(c.label)}</button>`
+    ).join('');
+
+    m.hidden = false;
+    requestAnimationFrame(() => m.classList.add('shown'));
+    setTimeout(() => { const b = btnsEl.querySelector('button'); if (b) b.focus(); }, 60);
+
+    return new Promise(resolve => {
+      const close = (value) => {
+        Modal._currentClose = null;
+        m.classList.remove('shown');
+        m.classList.add('fading');
+        btnsEl.querySelectorAll('button').forEach(b => b.removeEventListener('click', onClick));
+        document.removeEventListener('keydown', keyHandler);
+        backdrop && backdrop.removeEventListener('click', onEsc);
+        setTimeout(() => {
+          m.hidden = true;
+          m.classList.remove('fading');
+          btnsEl.innerHTML = origInner; // originele knoppen herstellen
+          Modal._busy = false;
+          resolve(value);
+          if (Modal._queue.length) {
+            const next = Modal._queue.shift();
+            setTimeout(() => {
+              if (next && next.__choice) Modal.choice(next.args).then(next.resolve);
+              else Modal._present(next);
+            }, 60);
+          }
+        }, 280);
+      };
+      Modal._currentClose = close;
+      const onClick = e => {
+        const idx = parseInt(e.currentTarget.getAttribute('data-choice-i'), 10);
+        close(choices[idx] ? choices[idx].value : null);
+      };
+      const onEsc = () => close(null);
+      const keyHandler = e => {
+        if (e.key === 'Escape') { e.preventDefault(); onEsc(); }
+      };
+      btnsEl.querySelectorAll('button').forEach(b => b.addEventListener('click', onClick));
+      document.addEventListener('keydown', keyHandler);
+      const backdrop = m.querySelector('.modal-backdrop');
+      if (backdrop) backdrop.addEventListener('click', onEsc);
+    });
+  },
   _iconFor(type) {
     if (type === 'offline' || type === 'warning') {
       return `<svg viewBox="0 0 64 64" width="42" height="42" aria-hidden="true">

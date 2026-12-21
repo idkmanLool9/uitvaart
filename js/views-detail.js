@@ -234,10 +234,7 @@ function renderDossierDetail(params) {
                       <td class="kc-aantal"><input type="number" class="kc-aantal-input" data-id="${k.id}" data-stuk="${stuk}" value="${esc(aantal)}" min="0" step="1" inputmode="numeric"></td>
                       <td class="kc-bedrag num">${fmtEUR(k.bedrag)}</td>
                       ${dekkingInfo.mode === 'categorie' ? `<td class="kc-dekking num small">${dekt > 0 ? `<span class="dekking-deel">🛡 ${fmtEUR(dekt)}</span>${familieDeel > 0 ? `<br><span class="familie-deel muted">👥 ${fmtEUR(familieDeel)}</span>` : ''}` : `<span class="familie-deel muted">👥 ${fmtEUR(familieDeel)}</span>`}</td>` : ''}
-                      <td class="kc-del">
-                        <button type="button" class="btn-icon" data-action="edit-kost-bedrag" data-id="${k.id}" title="Prijs voor dit dossier aanpassen">✏️</button>
-                        <button type="button" class="btn-icon" data-action="del-kosten" data-id="${k.id}" title="Verwijderen">×</button>
-                      </td>
+                      <td class="kc-del"><button type="button" class="btn-icon" data-action="del-kosten" data-id="${k.id}" title="Verwijderen">×</button></td>
                     </tr>`;
                     }).join('')}
                   </tbody>
@@ -937,30 +934,6 @@ function bindDetailEvents(id) {
         const ok = await Modal.confirm({ title: 'Kostenpost verwijderen?', message: 'Deze actie kan niet ongedaan worden gemaakt.', confirmText: 'Verwijderen' });
         if (!ok) return;
         await DB.remove(KEYS.KOSTEN, tid); await DB.touchDossier(id); renderDossierDetail({ id });
-      } else if (action === 'edit-kost-bedrag') {
-        // Prijs aanpassen voor ALLEEN DIT DOSSIER (de kosten-rij zelf). Raakt
-        // niet de preset-prijs die op andere dossiers wordt gebruikt. Bij aantal
-        // > 1 geldt de nieuwe waarde als TOTAALPRIJS voor deze rij.
-        const k = DB.byId(KEYS.KOSTEN, tid); if (!k) return;
-        const aantal = Number(k.aantal) || 1;
-        const huidig = (Number(k.bedrag) || 0).toFixed(2).replace('.', ',');
-        const label = aantal > 1
-          ? `Totaalprijs voor "${k.omschrijving}" (${aantal}×) in dit dossier`
-          : `Prijs voor "${k.omschrijving}" in dit dossier`;
-        const input = window.prompt(
-          `${label} (€).\nDit verandert alleen deze post in dit dossier, niet de standaardprijs.`,
-          huidig
-        );
-        if (input == null) return;
-        const bedrag = parseEUR(input);
-        if (!isFinite(bedrag) || bedrag < 0) {
-          Modal.show({ type: 'warning', title: 'Ongeldige prijs', message: 'Vul een geldig bedrag in (bv. 1234,56).' });
-          return;
-        }
-        try {
-          await DB.update(KEYS.KOSTEN, tid, { bedrag });
-          await DB.touchDossier(id); renderDossierDetail({ id });
-        } catch (_) {}
       } else if (action === 'del-notitie') {
         const ok = await Modal.confirm({ title: 'Notitie verwijderen?', message: 'Deze actie kan niet ongedaan worden gemaakt.', confirmText: 'Verwijderen' });
         if (!ok) return;
@@ -973,9 +946,64 @@ function bindDetailEvents(id) {
         const cur = Object.assign({}, Settings.get('kosten_overrides') || {});
         const entry = Object.assign({}, cur[p.omschrijving] || {});
         if (action === 'edit-preset') {
+          // Vraag eerst: alleen deze dossier of globaal voor alle dossiers?
+          const kies = await Modal.choice({
+            type: 'info',
+            title: `Prijs aanpassen van "${p.omschrijving}"`,
+            message: 'Waarvoor wil je de prijs aanpassen?',
+            choices: [
+              { label: 'Alleen dit dossier', value: 'dossier', type: 'primary' },
+              { label: 'Globaal (alle dossiers)', value: 'globaal' },
+              { label: 'Annuleren', value: null },
+            ],
+          });
+          if (!kies) return;
+
+          if (kies === 'dossier') {
+            // Dit dossier: upsert een kostpost met de nieuwe prijs. Bestaat er
+            // al een rij met dezelfde omschrijving + categorie in dit dossier,
+            // dan werken we die bij; anders voegen we 'm toe.
+            const huidigRij = DB.where(KEYS.KOSTEN, k =>
+              k.dossier_id === id &&
+              k.omschrijving === p.omschrijving &&
+              (k.categorie || null) === (p.categorie || null)
+            )[0];
+            const startWaarde = huidigRij
+              ? (Number(huidigRij.bedrag) || 0)
+              : (p.bedrag != null ? Number(p.bedrag) : 0);
+            const input = window.prompt(
+              `Nieuwe prijs voor "${p.omschrijving}" in dit dossier (€).`,
+              startWaarde ? startWaarde.toFixed(2).replace('.', ',') : ''
+            );
+            if (input == null || input.trim() === '') return;
+            const bedrag = parseEUR(input);
+            if (!isFinite(bedrag) || bedrag < 0) {
+              Modal.show({ type: 'warning', title: 'Ongeldige prijs', message: 'Vul een geldig bedrag in (bv. 1234,56).' });
+              return;
+            }
+            try {
+              if (huidigRij) {
+                await DB.update(KEYS.KOSTEN, huidigRij.id, { bedrag });
+              } else {
+                await DB.insert(KEYS.KOSTEN, {
+                  dossier_id: id,
+                  omschrijving: p.omschrijving,
+                  categorie: p.categorie || null,
+                  bedrag,
+                  aantal: 1,
+                  betaald: false,
+                });
+              }
+              await DB.touchDossier(id);
+              renderDossierDetail({ id });
+            } catch (_) {}
+            return;
+          }
+
+          // Globaal: bewerkt de preset-override (zoals voorheen).
           const huidig = p.bedrag != null ? (Number(p.bedrag) || 0).toFixed(2).replace('.', ',') : '';
           const input = window.prompt(
-            `Nieuwe prijs voor "${p.omschrijving}" (€).\nLaat leeg en druk OK om de standaardprijs te herstellen.`,
+            `Nieuwe prijs voor "${p.omschrijving}" (€).\nDit geldt voor ALLE (ook toekomstige) dossiers.\nLaat leeg en druk OK om de standaardprijs te herstellen.`,
             huidig
           );
           if (input == null) return;
