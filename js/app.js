@@ -12,9 +12,9 @@
 //                    5.5.0 → 5.5.1: knop uit topnav weggehaald
 //                    5.5.1 → 5.6.0: nieuwe agenda-functie toegevoegd
 //                    5.6.x → 6.0.0: totaal nieuwe layout
-const APP_BUILD      = 167;
-const APP_VERSION    = '5.49.0';
-const APP_BUILD_DATE = '2026-11-23';
+const APP_BUILD      = 168;
+const APP_VERSION    = '5.49.1';
+const APP_BUILD_DATE = '2026-12-21';
 
 // ─── Instellingen (cloud-first, localStorage als offline-spiegel) ──────────
 const Settings = {

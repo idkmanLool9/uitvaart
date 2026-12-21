@@ -234,7 +234,10 @@ function renderDossierDetail(params) {
                       <td class="kc-aantal"><input type="number" class="kc-aantal-input" data-id="${k.id}" data-stuk="${stuk}" value="${esc(aantal)}" min="0" step="1" inputmode="numeric"></td>
                       <td class="kc-bedrag num">${fmtEUR(k.bedrag)}</td>
                       ${dekkingInfo.mode === 'categorie' ? `<td class="kc-dekking num small">${dekt > 0 ? `<span class="dekking-deel">🛡 ${fmtEUR(dekt)}</span>${familieDeel > 0 ? `<br><span class="familie-deel muted">👥 ${fmtEUR(familieDeel)}</span>` : ''}` : `<span class="familie-deel muted">👥 ${fmtEUR(familieDeel)}</span>`}</td>` : ''}
-                      <td class="kc-del"><button type="button" class="btn-icon" data-action="del-kosten" data-id="${k.id}" title="Verwijderen">×</button></td>
+                      <td class="kc-del">
+                        <button type="button" class="btn-icon" data-action="edit-kost-bedrag" data-id="${k.id}" title="Prijs voor dit dossier aanpassen">✏️</button>
+                        <button type="button" class="btn-icon" data-action="del-kosten" data-id="${k.id}" title="Verwijderen">×</button>
+                      </td>
                     </tr>`;
                     }).join('')}
                   </tbody>
@@ -934,6 +937,30 @@ function bindDetailEvents(id) {
         const ok = await Modal.confirm({ title: 'Kostenpost verwijderen?', message: 'Deze actie kan niet ongedaan worden gemaakt.', confirmText: 'Verwijderen' });
         if (!ok) return;
         await DB.remove(KEYS.KOSTEN, tid); await DB.touchDossier(id); renderDossierDetail({ id });
+      } else if (action === 'edit-kost-bedrag') {
+        // Prijs aanpassen voor ALLEEN DIT DOSSIER (de kosten-rij zelf). Raakt
+        // niet de preset-prijs die op andere dossiers wordt gebruikt. Bij aantal
+        // > 1 geldt de nieuwe waarde als TOTAALPRIJS voor deze rij.
+        const k = DB.byId(KEYS.KOSTEN, tid); if (!k) return;
+        const aantal = Number(k.aantal) || 1;
+        const huidig = (Number(k.bedrag) || 0).toFixed(2).replace('.', ',');
+        const label = aantal > 1
+          ? `Totaalprijs voor "${k.omschrijving}" (${aantal}×) in dit dossier`
+          : `Prijs voor "${k.omschrijving}" in dit dossier`;
+        const input = window.prompt(
+          `${label} (€).\nDit verandert alleen deze post in dit dossier, niet de standaardprijs.`,
+          huidig
+        );
+        if (input == null) return;
+        const bedrag = parseEUR(input);
+        if (!isFinite(bedrag) || bedrag < 0) {
+          Modal.show({ type: 'warning', title: 'Ongeldige prijs', message: 'Vul een geldig bedrag in (bv. 1234,56).' });
+          return;
+        }
+        try {
+          await DB.update(KEYS.KOSTEN, tid, { bedrag });
+          await DB.touchDossier(id); renderDossierDetail({ id });
+        } catch (_) {}
       } else if (action === 'del-notitie') {
         const ok = await Modal.confirm({ title: 'Notitie verwijderen?', message: 'Deze actie kan niet ongedaan worden gemaakt.', confirmText: 'Verwijderen' });
         if (!ok) return;
