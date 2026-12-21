@@ -53,16 +53,16 @@ workflows:
           cd ios/App
           sed -i '' "s/^platform :ios.*/platform :ios, '15.0'/" Podfile || echo "platform-regel niet gevonden (ok)"
           if ! grep -q "post_install do" Podfile; then
-            cat >> Podfile << 'POST_INSTALL_EOF'
-
-post_install do |installer|
-  installer.pods_project.targets.each do |target|
-    target.build_configurations.each do |config|
-      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
-    end
-  end
-end
-POST_INSTALL_EOF
+            {
+              echo ""
+              echo "post_install do |installer|"
+              echo "  installer.pods_project.targets.each do |target|"
+              echo "    target.build_configurations.each do |config|"
+              echo "      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'"
+              echo "    end"
+              echo "  end"
+              echo "end"
+            } >> Podfile
           fi
           pod install
       - name: Live Activity widget-extensie injecteren
@@ -157,16 +157,16 @@ POST_INSTALL_EOF
           cd ios/App
           sed -i '' "s/^platform :ios.*/platform :ios, '15.0'/" Podfile || echo "platform-regel niet gevonden (ok)"
           if ! grep -q "post_install do" Podfile; then
-            cat >> Podfile << 'POST_INSTALL_EOF'
-
-post_install do |installer|
-  installer.pods_project.targets.each do |target|
-    target.build_configurations.each do |config|
-      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
-    end
-  end
-end
-POST_INSTALL_EOF
+            {
+              echo ""
+              echo "post_install do |installer|"
+              echo "  installer.pods_project.targets.each do |target|"
+              echo "    target.build_configurations.each do |config|"
+              echo "      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'"
+              echo "    end"
+              echo "  end"
+              echo "end"
+            } >> Podfile
           fi
           pod install
       - name: Live Activity widget-extensie injecteren
