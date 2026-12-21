@@ -25,7 +25,7 @@ workflows:
         XCODE_WORKSPACE: "ios/App/App.xcworkspace"
         XCODE_SCHEME: "App"
       node: 20
-      xcode: latest
+      xcode: 16.4
       cocoapods: default
     triggering:
       events:
@@ -47,7 +47,24 @@ workflows:
           npx cap sync ios
       - name: CocoaPods
         script: |
-          cd ios/App && pod install
+          # Podfile: iOS-platform op 15.0 forceren + post_install hook die
+          # ELKE pod op minimaal 15.0 zet. Nieuwere Xcode weigert pods met
+          # deployment target 13.0 (reden waarom builds 43+ faalden).
+          cd ios/App
+          sed -i '' "s/^platform :ios.*/platform :ios, '15.0'/" Podfile || echo "platform-regel niet gevonden (ok)"
+          if ! grep -q "post_install do" Podfile; then
+            cat >> Podfile << 'POST_INSTALL_EOF'
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    target.build_configurations.each do |config|
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+    end
+  end
+end
+POST_INSTALL_EOF
+          fi
+          pod install
       - name: Live Activity widget-extensie injecteren
         script: |
           # De widget-Swift + Info.plist naar het gegenereerde project kopiëren
@@ -102,7 +119,7 @@ workflows:
         XCODE_SCHEME: "App"
         APP_STORE_APP_ID: 6786043538
       node: 20
-      xcode: latest
+      xcode: 16.4
       cocoapods: default
     scripts:
       - name: npm-deps + www-map bouwen
@@ -134,7 +151,24 @@ workflows:
           pb "Add :CFBundleDisplayName string 'Uitvaart Intake'" || pb "Set :CFBundleDisplayName 'Uitvaart Intake'"
       - name: CocoaPods
         script: |
-          cd ios/App && pod install
+          # Podfile: iOS-platform op 15.0 forceren + post_install hook die
+          # ELKE pod op minimaal 15.0 zet. Nieuwere Xcode weigert pods met
+          # deployment target 13.0 (reden waarom builds 43+ faalden).
+          cd ios/App
+          sed -i '' "s/^platform :ios.*/platform :ios, '15.0'/" Podfile || echo "platform-regel niet gevonden (ok)"
+          if ! grep -q "post_install do" Podfile; then
+            cat >> Podfile << 'POST_INSTALL_EOF'
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    target.build_configurations.each do |config|
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+    end
+  end
+end
+POST_INSTALL_EOF
+          fi
+          pod install
       - name: Live Activity widget-extensie injecteren
         script: |
           # De widget-Swift + Info.plist naar het gegenereerde project kopiëren
