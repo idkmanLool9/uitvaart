@@ -234,7 +234,10 @@ function renderDossierDetail(params) {
                       <td class="kc-aantal"><input type="number" class="kc-aantal-input" data-id="${k.id}" data-stuk="${stuk}" value="${esc(aantal)}" min="0" step="1" inputmode="numeric"></td>
                       <td class="kc-bedrag num">${fmtEUR(k.bedrag)}</td>
                       ${dekkingInfo.mode === 'categorie' ? `<td class="kc-dekking num small">${dekt > 0 ? `<span class="dekking-deel">🛡 ${fmtEUR(dekt)}</span>${familieDeel > 0 ? `<br><span class="familie-deel muted">👥 ${fmtEUR(familieDeel)}</span>` : ''}` : `<span class="familie-deel muted">👥 ${fmtEUR(familieDeel)}</span>`}</td>` : ''}
-                      <td class="kc-del"><button type="button" class="btn-icon" data-action="del-kosten" data-id="${k.id}" title="Verwijderen">×</button></td>
+                      <td class="kc-del">
+                        <button type="button" class="btn-icon" data-action="edit-kost-oms" data-id="${k.id}" title="Omschrijving aanpassen">✏️</button>
+                        <button type="button" class="btn-icon" data-action="del-kosten" data-id="${k.id}" title="Verwijderen">×</button>
+                      </td>
                     </tr>`;
                     }).join('')}
                   </tbody>
@@ -934,6 +937,22 @@ function bindDetailEvents(id) {
         const ok = await Modal.confirm({ title: 'Kostenpost verwijderen?', message: 'Deze actie kan niet ongedaan worden gemaakt.', confirmText: 'Verwijderen' });
         if (!ok) return;
         await DB.remove(KEYS.KOSTEN, tid); await DB.touchDossier(id); renderDossierDetail({ id });
+      } else if (action === 'edit-kost-oms') {
+        // Omschrijving aanpassen voor ALLEEN DEZE RIJ in dit dossier.
+        // Raakt de preset niet; andere dossiers blijven ongewijzigd.
+        const k = DB.byId(KEYS.KOSTEN, tid); if (!k) return;
+        const input = window.prompt(
+          `Nieuwe omschrijving voor dit dossier:`,
+          String(k.omschrijving || '')
+        );
+        if (input == null) return;
+        const nieuw = input.trim();
+        if (!nieuw || nieuw === k.omschrijving) return;
+        try {
+          await DB.update(KEYS.KOSTEN, tid, { omschrijving: nieuw });
+          await DB.touchDossier(id);
+          renderDossierDetail({ id });
+        } catch (_) {}
       } else if (action === 'del-notitie') {
         const ok = await Modal.confirm({ title: 'Notitie verwijderen?', message: 'Deze actie kan niet ongedaan worden gemaakt.', confirmText: 'Verwijderen' });
         if (!ok) return;

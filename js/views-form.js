@@ -599,7 +599,10 @@ function renderDossierForm(params) {
               <td class="muted small">${esc(categorieLabel(k.categorie))}</td>
               <td class="num">${aantal}</td>
               <td class="num">${fmtEUR(k.bedrag)}</td>
-              <td><button type="button" class="btn-icon" data-wk-del="${k.id}" title="Verwijderen">×</button></td>
+              <td>
+                <button type="button" class="btn-icon" data-wk-editrow="${k.id}" title="Omschrijving aanpassen">✏️</button>
+                <button type="button" class="btn-icon" data-wk-del="${k.id}" title="Verwijderen">×</button>
+              </td>
             </tr>`;
           }).join('')}
         </tbody>
@@ -685,6 +688,33 @@ function renderDossierForm(params) {
           const ok = await Modal.confirm({ title: 'Kostenpost verwijderen?', message: 'Deze actie kan niet ongedaan worden gemaakt.', confirmText: 'Verwijderen' });
           if (!ok) return;
           try { await DB.remove(KEYS.KOSTEN, parseInt(id, 10)); await DB.touchDossier(dossier.id); renderWizardKosten(); } catch (_) {}
+        }
+      });
+    });
+    // ── Actie: omschrijving aanpassen voor alleen deze rij ──
+    mount.querySelectorAll('[data-wk-editrow]').forEach(b => {
+      b.addEventListener('click', async () => {
+        const rawId = b.dataset.wkEditrow;
+        const isBuf = typeof rawId === 'string' && rawId.startsWith('_buf_');
+        const huidigeOms = isBuf
+          ? (kostenBuffer[parseInt(rawId.replace('_buf_', ''), 10)]?.omschrijving || '')
+          : (DB.byId(KEYS.KOSTEN, parseInt(rawId, 10))?.omschrijving || '');
+        const input = window.prompt('Nieuwe omschrijving voor dit dossier:', huidigeOms);
+        if (input == null) return;
+        const nieuw = input.trim();
+        if (!nieuw || nieuw === huidigeOms) return;
+        if (isBuf) {
+          const i = parseInt(rawId.replace('_buf_', ''), 10);
+          if (kostenBuffer[i]) {
+            kostenBuffer[i].omschrijving = nieuw;
+            saveBuffer(); renderWizardKosten();
+          }
+        } else {
+          try {
+            await DB.update(KEYS.KOSTEN, parseInt(rawId, 10), { omschrijving: nieuw });
+            await DB.touchDossier(dossier.id);
+            renderWizardKosten();
+          } catch (_) {}
         }
       });
     });
